@@ -2,6 +2,9 @@
 
 PDF 원문을 왼쪽에 띄우고, 현재 보고 있는 페이지만 Gemini API로 읽어 한국어로 번역하는 브라우저 앱입니다.
 
+**Read PDFs in Korean, page by page.** Original PDF on the left, Gemini-translated
+Korean on the right - only the page you're viewing is sent, and results are cached locally.
+
 ## Setup
 
 ```bash
