@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import * as pdfjsLib from 'pdfjs-dist';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Toaster, toast } from 'sonner';
 import './styles.css';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -64,30 +63,6 @@ function buildTranslationImageDataUrl(sourceCanvas) {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-// Icon-only controls are limited to actions with a conventional glyph, where
-// the symbol plus its position says more than a word would. Everything else
-// keeps its label.
-const GLYPH_PATHS = {
-  previous: 'M12.5 4.5 7 10l5.5 5.5',
-  next: 'M7.5 4.5 13 10l-5.5 5.5',
-  minus: 'M4.75 10h10.5',
-  plus: 'M10 4.75v10.5M4.75 10h10.5',
-};
-
-function Glyph({ name }) {
-  const isDirectional = name === 'previous' || name === 'next';
-  return (
-    <svg
-      className={isDirectional ? 'glyph glyph-directional' : 'glyph'}
-      viewBox="0 0 20 20"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={GLYPH_PATHS[name]} />
-    </svg>
-  );
-}
-
 function App() {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
@@ -114,13 +89,10 @@ function App() {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [aiConsent, setAiConsent] = useState(false);
   const [consentError, setConsentError] = useState('');
+  const [copyLabel, setCopyLabel] = useState('복사');
 
   const canNavigate = Boolean(pdf && totalPages);
   const hasDocument = Boolean(pdf);
-  const currentMeta = useMemo(() => {
-    if (!fileName) return '';
-    return `${fileName} · 총 ${totalPages || '-'}페이지`;
-  }, [fileName, totalPages]);
   const scale = useMemo(() => clamp(fitScale + zoomOffset, MIN_SCALE, MAX_SCALE), [fitScale, zoomOffset]);
 
   const loadPdfBytes = useCallback(async (bytes, nextFileName, nextDocumentId) => {
@@ -244,13 +216,8 @@ function App() {
         setTranslationStatus('done');
       } catch (error) {
         if (latestRequestRef.current !== requestId) return;
-        const message = error?.message || '번역 중 문제가 생겼습니다.';
-        setTranslationError(message);
+        setTranslationError(error?.message || '번역 중 문제가 생겼습니다.');
         setTranslationStatus('error');
-        toast.error('번역을 완료하지 못했습니다.', {
-          id: `translation-error:${requestKey}`,
-          description: message,
-        });
       } finally {
         if (translationRequestRef.current?.token === requestToken) {
           translationRequestRef.current = null;
@@ -373,20 +340,7 @@ function App() {
   }
 
   async function handleFileChange(event) {
-    const file = event.target.files?.[0];
-    try {
-      await loadLocalFile(file);
-    } finally {
-      event.target.value = '';
-    }
-  }
-
-  function openFilePicker() {
-    if (!aiConsent) {
-      setConsentError('PDF를 열기 전에 번역 전송 동의를 확인해 주세요.');
-      return;
-    }
-    fileInputRef.current?.click();
+    await loadLocalFile(event.target.files?.[0]);
   }
 
   function movePage(delta) {
@@ -426,10 +380,11 @@ function App() {
         throw new Error('이 브라우저에서는 클립보드를 사용할 수 없습니다.');
       }
       await navigator.clipboard.writeText(translation);
-      toast.success('번역문을 복사했습니다.');
+      setCopyLabel('복사됨');
     } catch {
-      toast.error('번역문을 복사하지 못했습니다.');
+      setCopyLabel('복사 실패');
     }
+    setTimeout(() => setCopyLabel('복사'), 1500);
   }
 
   function handleStageDragOver(event) {
@@ -446,256 +401,161 @@ function App() {
   async function handleStageDrop(event) {
     event.preventDefault();
     setIsDraggingFile(false);
-    await loadLocalFile(event.dataTransfer.files?.[0]);
+    const { files } = event.dataTransfer;
+    if (aiConsent && fileInputRef.current && files?.length) {
+      // Show the dropped file in the native file control too.
+      fileInputRef.current.files = files;
+    }
+    await loadLocalFile(files?.[0]);
   }
 
   function renderTranslationBody() {
-    if (translationStatus === 'loading') {
-      return (
-        <div className="translation-empty" role="status">
-          <span className="loading-indicator" aria-hidden="true" />
-          <strong>번역을 준비하고 있습니다</strong>
-          <span>이 페이지의 문자를 읽고 한국어로 옮기는 중입니다.</span>
-        </div>
-      );
-    }
-
     if (translationStatus === 'error') {
-      return (
-        <div className="translation-error" role="alert">
-          <strong>번역을 완료하지 못했습니다.</strong>
-          <span>{translationError}</span>
-          <button className="inline-action" type="button" onClick={() => translateCurrentCanvas({ force: true })}>
-            다시 시도
-          </button>
-        </div>
-      );
+      return <p role="alert">{translationError}</p>;
     }
 
     if (translation) {
       return (
-        <div className="translation-text translation-reveal">
+        <div className="translation-text">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{translation}</ReactMarkdown>
         </div>
       );
     }
 
-    return <div className="translation-empty">번역 결과가 여기에 표시됩니다.</div>;
+    if (!canNavigate) {
+      return <p>번역 결과가 여기에 표시됩니다.</p>;
+    }
+
+    return null;
   }
 
+  const statusText =
+    translationStatus === 'loading'
+      ? '번역 중…'
+      : translationStatus === 'error'
+        ? '번역 실패'
+        : translation
+          ? isCached
+            ? '캐시됨'
+            : '번역 완료'
+          : '';
+
   return (
-    <>
-      <main className="app-shell">
-      <header className="topbar">
-        <div>
-          <p className="eyebrow">VV PDF Translator</p>
-          <h1>PDF를 한국어로 읽어보세요</h1>
-        </div>
-        <div className="file-control">
-          <button className="primary-button" type="button" onClick={openFilePicker} disabled={!aiConsent}>
-            PDF 열기
-          </button>
+    <main className="app-shell">
+      <section className="pdf-pane" aria-label="PDF 원문">
+        <div className="toolbar">
           <input
             ref={fileInputRef}
-            className="file-input"
             type="file"
             accept="application/pdf"
+            aria-label="PDF 파일"
             disabled={!aiConsent}
             onChange={handleFileChange}
           />
-        </div>
-      </header>
-
-      <section className="reader">
-        <section className="pdf-pane" aria-label="PDF 원문">
-          <div className="toolbar glass-toolbar">
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="이전 페이지"
-              title="이전 페이지"
-              aria-keyshortcuts="ArrowLeft"
-              onClick={() => movePage(-1)}
-              disabled={!canNavigate || pageNumber <= 1}
-            >
-              <Glyph name="previous" />
-            </button>
-            <form className="page-form" onSubmit={submitPage}>
-              <input
-                aria-label="페이지 번호"
-                type="number"
-                min="1"
-                max={totalPages || undefined}
-                step="1"
-                inputMode="numeric"
-                value={pageInput}
-                onChange={(event) => setPageInput(event.target.value)}
-                disabled={!canNavigate}
-              />
-              <span>/ {totalPages || '-'}</span>
-            </form>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="다음 페이지"
-              title="다음 페이지"
-              aria-keyshortcuts="ArrowRight"
-              onClick={() => movePage(1)}
-              disabled={!canNavigate || pageNumber >= totalPages}
-            >
-              <Glyph name="next" />
-            </button>
-            <div className="toolbar-spacer" />
-            <select aria-label="페이지 맞춤 방식" value={fitMode} onChange={changeFitMode} disabled={!canNavigate}>
-              <option value="page">전체 맞춤</option>
-              <option value="height">세로 맞춤</option>
-              <option value="width">가로 맞춤</option>
-            </select>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="축소"
-              title="축소"
-              onClick={() => changeScale(-0.15)}
-              disabled={!canNavigate || scale <= MIN_SCALE}
-            >
-              <Glyph name="minus" />
-            </button>
-            <span className="scale-label">{Math.round(scale * 100)}%</span>
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="확대"
-              title="확대"
-              onClick={() => changeScale(0.15)}
-              disabled={!canNavigate || scale >= MAX_SCALE}
-            >
-              <Glyph name="plus" />
-            </button>
-          </div>
-
-          <div
-            ref={stageRef}
-            className={[
-              'canvas-stage',
-              hasDocument ? 'has-document' : '',
-              isDraggingFile ? 'is-dragging-file' : '',
-            ].join(' ')}
-            onDragOver={handleStageDragOver}
-            onDragLeave={handleStageDragLeave}
-            onDrop={handleStageDrop}
-            aria-busy={Boolean(viewerStatus)}
+          <button
+            type="button"
+            aria-keyshortcuts="ArrowLeft"
+            onClick={() => movePage(-1)}
+            disabled={!canNavigate || pageNumber <= 1}
           >
-            {!hasDocument ? (
-              <div className="empty-state">
-                <div className="document-mark" aria-hidden="true">
-                  <svg viewBox="0 0 40 48" fill="none">
-                    <path d="M8 2.5h16l8 8V43a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 6 43V5a2.5 2.5 0 0 1 2-2.5Z" />
-                    <path d="M24 2.5V11h8M12 21h14M12 28h14M12 35h9" />
-                  </svg>
-                </div>
-                <h2>PDF를 선택하세요</h2>
-                <p>파일을 이곳에 놓거나 선택하세요.</p>
-                <label className="consent-control">
-                  <input
-                    type="checkbox"
-                    checked={aiConsent}
-                    onChange={(event) => {
-                      setAiConsent(event.target.checked);
-                      setConsentError('');
-                    }}
-                  />
-                  <span>현재 페이지 이미지를 Gemini에 보내 번역하는 데 동의합니다.</span>
-                </label>
-                {consentError ? <p className="inline-error" role="alert">{consentError}</p> : null}
-                <button className="primary-button" type="button" onClick={openFilePicker} disabled={!aiConsent}>PDF 선택</button>
+            이전
+          </button>
+          <form className="page-form" onSubmit={submitPage}>
+            <input
+              aria-label="페이지 번호"
+              type="number"
+              min="1"
+              max={totalPages || undefined}
+              step="1"
+              inputMode="numeric"
+              value={pageInput}
+              onChange={(event) => setPageInput(event.target.value)}
+              disabled={!canNavigate}
+            />
+            <span>/ {totalPages || '-'}</span>
+          </form>
+          <button
+            type="button"
+            aria-keyshortcuts="ArrowRight"
+            onClick={() => movePage(1)}
+            disabled={!canNavigate || pageNumber >= totalPages}
+          >
+            다음
+          </button>
+          <select aria-label="페이지 맞춤 방식" value={fitMode} onChange={changeFitMode} disabled={!canNavigate}>
+            <option value="page">전체 맞춤</option>
+            <option value="height">세로 맞춤</option>
+            <option value="width">가로 맞춤</option>
+          </select>
+          <button type="button" onClick={() => changeScale(-0.15)} disabled={!canNavigate || scale <= MIN_SCALE}>
+            축소
+          </button>
+          <span>{Math.round(scale * 100)}%</span>
+          <button type="button" onClick={() => changeScale(0.15)} disabled={!canNavigate || scale >= MAX_SCALE}>
+            확대
+          </button>
+        </div>
+
+        <div
+          ref={stageRef}
+          className={isDraggingFile ? 'canvas-stage is-dragging-file' : 'canvas-stage'}
+          onDragOver={handleStageDragOver}
+          onDragLeave={handleStageDragLeave}
+          onDrop={handleStageDrop}
+          aria-busy={Boolean(viewerStatus)}
+        >
+          {!hasDocument ? (
+            <div className="empty-state">
+              <p>PDF 파일을 위에서 선택하거나 이곳에 놓으세요.</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={aiConsent}
+                  onChange={(event) => {
+                    setAiConsent(event.target.checked);
+                    setConsentError('');
+                  }}
+                />{' '}
+                현재 페이지 이미지를 Gemini에 보내 번역하는 데 동의합니다.
+              </label>
+              {consentError ? <p role="alert">{consentError}</p> : null}
+            </div>
+          ) : isDraggingFile ? (
+            <div className="viewer-status">PDF를 놓으면 이 파일로 열립니다.</div>
+          ) : viewerStatus ? (
+            <div className="viewer-status" role="status">{viewerStatus}</div>
+          ) : null}
+          {hasDocument ? (
+            <div className="canvas-scroll">
+              <div className="canvas-surface">
+                <canvas ref={canvasRef} role="img" aria-label={`${fileName} ${pageNumber}페이지 원문`} />
               </div>
-            ) : isDraggingFile ? (
-              <div className="viewer-status">PDF를 놓으면 이 파일로 열립니다.</div>
-            ) : viewerStatus ? (
-              <div className="viewer-status" role="status">{viewerStatus}</div>
-            ) : null}
-            {hasDocument ? (
-              <>
-                <div className="pdf-meta" aria-live="polite">{currentMeta}</div>
-                <div className="canvas-scroll">
-                  <div className="canvas-surface">
-                    <canvas ref={canvasRef} role="img" aria-label={`${fileName} ${pageNumber}페이지 원문`} />
-                  </div>
-                </div>
-                <div className="stage-navigation" aria-label="페이지 이동">
-                  <button
-                    className="stage-nav-button"
-                    type="button"
-                    aria-label="이전 페이지"
-                    title="이전 페이지"
-                    aria-keyshortcuts="ArrowLeft"
-                    onClick={() => movePage(-1)}
-                    disabled={pageNumber <= 1}
-                  >
-                    <Glyph name="previous" />
-                  </button>
-                  <button
-                    className="stage-nav-button"
-                    type="button"
-                    aria-label="다음 페이지"
-                    title="다음 페이지"
-                    aria-keyshortcuts="ArrowRight"
-                    onClick={() => movePage(1)}
-                    disabled={pageNumber >= totalPages}
-                  >
-                    <Glyph name="next" />
-                  </button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </section>
-
-        <aside className="translation-pane" aria-label="한국어 번역" aria-busy={translationStatus === 'loading'}>
-          <div className="translation-header">
-            <div>
-              <p className="eyebrow">AI Korean Translation</p>
-              <h2>{canNavigate ? `${pageNumber}페이지` : '대기 중'}</h2>
-            </div>
-            <div className="translation-actions">
-              <button type="button" onClick={copyTranslation} disabled={!translation}>
-                복사
-              </button>
-              <button
-                type="button"
-                onClick={() => translateCurrentCanvas({ force: true })}
-                disabled={!canNavigate || translationStatus === 'loading'}
-              >
-                재번역
-              </button>
-            </div>
-          </div>
-
-          {canNavigate ? (
-            <div className="status-row" role="status" aria-live="polite">
-              <span className={`status-dot ${translationStatus}`} aria-hidden="true" />
-              <span>
-                {translationStatus === 'loading'
-                  ? '번역 중'
-                  : translationStatus === 'error'
-                    ? '확인 필요'
-                    : translation
-                      ? isCached
-                        ? '캐시됨'
-                        : '번역 완료'
-                      : '준비됨'}
-              </span>
             </div>
           ) : null}
-
-          <div className="translation-card" dir="auto" ref={translationScrollRef}>{renderTranslationBody()}</div>
-          {canNavigate ? <p className="ai-note">AI 번역은 초안일 수 있습니다. 중요한 내용은 원문과 함께 확인하세요.</p> : null}
-        </aside>
+        </div>
       </section>
-      </main>
-      <Toaster position="bottom-center" theme="system" richColors />
-    </>
+
+      <aside className="translation-pane" aria-label="한국어 번역" aria-busy={translationStatus === 'loading'}>
+        <div className="translation-header">
+          <strong>{canNavigate ? `${pageNumber}페이지` : '번역'}</strong>
+          <span role="status" aria-live="polite">{statusText}</span>
+          <span className="spacer" />
+          <button type="button" onClick={copyTranslation} disabled={!translation}>
+            {copyLabel}
+          </button>
+          <button
+            type="button"
+            onClick={() => translateCurrentCanvas({ force: true })}
+            disabled={!canNavigate || translationStatus === 'loading'}
+          >
+            재번역
+          </button>
+        </div>
+
+        <div className="translation-card" dir="auto" ref={translationScrollRef}>{renderTranslationBody()}</div>
+        {canNavigate ? <small>AI 번역은 초안일 수 있습니다. 중요한 내용은 원문과 함께 확인하세요.</small> : null}
+      </aside>
+    </main>
   );
 }
 
