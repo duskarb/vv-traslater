@@ -1,37 +1,99 @@
-/* One font and one size everywhere: controls, headings, notes and code all
-   inherit from the root. The rest only lays out the two reading panes. */
+/* Black and white only. One font and one size everywhere: controls,
+   headings, notes and code all inherit from the root. */
 
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 16px; }
+:root {
+  color-scheme: light dark;
+  --fg: #000;
+  --bg: #fff;
+  --muted: #6b6b6b;
+  --line: rgba(0, 0, 0, 0.18);
+  font-family: system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #fff; --bg: #000; --muted: #9a9a9a; --line: rgba(255, 255, 255, 0.22); }
+}
+
 * { box-sizing: border-box; font-family: inherit; font-size: inherit; }
 html, body, #root { height: 100%; }
 body { margin: 0; }
 
+/* Controls: outlined at rest, inverted on hover and press. */
+button, select, .page-form input, ::file-selector-button {
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--fg);
+  border-radius: 6px;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+button, ::file-selector-button { cursor: pointer; transition: background-color 120ms, color 120ms; }
+::file-selector-button { margin-right: 0.5rem; }
+
+@media (hover: hover) {
+  button:hover:not(:disabled), input:not(:disabled)::file-selector-button:hover { color: var(--bg); background: var(--fg); }
+}
+
+button:active:not(:disabled) { color: var(--bg); background: var(--fg); }
+
+button:disabled, select:disabled, input:disabled, input:disabled::file-selector-button {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+input[type='checkbox'] { accent-color: var(--fg); }
+
+/* Layout */
 .app-shell {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.75fr);
-  gap: 8px;
+  gap: 16px;
   height: 100%;
-  padding: 8px;
+  padding: 12px;
 }
 
-.pdf-pane, .translation-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
-.toolbar, .translation-header, .page-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.page-form input { width: 4em; }
+.pdf-pane, .translation-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.toolbar, .translation-header, .page-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.page-form input { width: 4.5em; padding: 0 0.5rem; text-align: center; }
+/* The native file control has a fixed, wide default; let it take only the room that is left. */
+.toolbar input[type='file'] { flex: 1 1 0; min-width: 10rem; }
 .spacer { flex: 1; }
 
-.canvas-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid ButtonBorder; }
-.canvas-stage.is-dragging-file { outline: 2px dashed Highlight; outline-offset: -2px; }
-.empty-state { padding: 8px; }
-.viewer-status { position: absolute; z-index: 1; top: 8px; left: 8px; background: Canvas; }
+.canvas-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.canvas-stage.is-dragging-file { border-color: var(--fg); outline: 1px dashed var(--fg); outline-offset: -6px; }
+.empty-state { padding: 16px; }
+.empty-state p { margin: 0 0 12px; }
+.viewer-status { position: absolute; z-index: 1; top: 12px; left: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .canvas-scroll { position: absolute; inset: 0; overflow: auto; }
 
 /* 24px on each side matches the 48px fit padding in main.jsx. */
 .canvas-surface { display: grid; place-items: center; width: max-content; min-width: 100%; min-height: 100%; padding: 24px; }
-canvas { display: block; border: 1px solid ButtonBorder; }
+canvas { display: block; border: 1px solid var(--line); }
 
-.translation-card { flex: 1; min-height: 0; overflow: auto; word-break: keep-all; overflow-wrap: break-word; }
+.translation-header [role='status'], .translation-pane small { color: var(--muted); }
+
+.translation-card {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.translation-card > :first-child, .translation-text > :first-child { margin-top: 0; }
 .translation-card table { border-collapse: collapse; }
-.translation-card th, .translation-card td { border: 1px solid ButtonBorder; padding: 2px 4px; }
+.translation-card th, .translation-card td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.translation-card blockquote { margin-left: 0; padding-left: 12px; border-left: 2px solid var(--fg); }
+.translation-card a { color: inherit; }
 
 @media (max-width: 920px) {
   html, body, #root, .app-shell { height: auto; }
